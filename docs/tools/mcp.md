@@ -2,7 +2,7 @@
 
 `irit-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that gives AI
 agents (Claude Code, Claude Desktop and other MCP clients) the irit tools as typed tools. Each call
-runs the real `sheetgen`, `leanqc`, `isotable`, `seqplan`, `dblock`, `gtdbprep` or `cooccur` binary, and is written to a run record
+runs the real `sheetgen`, `leanqc`, `isotable`, `seqplan`, `dblock`, `gtdbprep`, `cooccur` or `dock` binary, and is written to a run record
 with a `replay.sh` that repeats the same commands without any AI.
 
 It also wraps nineteen third-party programs, so a whole run is recorded and replayable the same way.
@@ -20,6 +20,10 @@ taxonomy and `cooccur` for genomes that rise and fall together; and sylph to pro
 against GTDB without assembly, or against the MAGs to see how much of each sample they account
 for. `reads_verify` checks read files
 before any of it. See [Third-party tools](#third-party-tools).
+
+Away from sequencing, `dock_env`, `dock_validate` and `dock_run` give an agent
+[molecular docking](dock.md) with AutoDock Vina — with the control step first: redock a ligand whose
+crystal pose is known, and only then score anything new.
 
 ## Why
 
@@ -48,7 +52,7 @@ Install it with the other tools ([installer](../install.md)), or build it with t
 land in `target/release/`:
 
 ```sh
-cargo build --release     # irit-mcp, sheetgen, leanqc, isotable, dblock, seqplan, gtdbprep, cooccur
+cargo build --release     # irit-mcp, sheetgen, leanqc, isotable, dblock, seqplan, gtdbprep, cooccur, dock
 ```
 
 Claude Code (the server runs in the folder Claude Code was started in):
@@ -91,7 +95,8 @@ CheckM2 `outdir`, GTDB-Tk `out_dir` and `scratch_dir`, mlst `outfile`, `json` an
 of `dblock_add` and `dblock_fetch` (the folder and each file are checked, since dblock writes
 through a symlinked `dblock.toml`), `dblock_add`'s `store`, and likewise every output path of the
 later tools (Flye, Medaka, Rasusa, MEGAHIT, CoverM, MetaBAT2, SemiBin2, galah, Kleborate, `gtdbprep_ani`
-and `gtdbprep_place` `work`, `cooccur` `output` and `summary`). "Resolve" means after `..` and
+and `gtdbprep_place` `work`, `cooccur` `output` and `summary`, `dock_run` and `dock_validate` `out`).
+"Resolve" means after `..` and
 symlinks, including a symlink that doesn't point anywhere yet: `qc -> /elsewhere` or `../x.csv` is
 refused, a symlink to a folder inside the root is fine. Absolute paths are accepted if they land
 inside the root.
@@ -122,6 +127,11 @@ that shares its data with one outside) are not detected.
 The dblock store that comes from the environment (`DBLOCK_STORE`, else `$XDG_DATA_HOME/dblock`,
 else `~/.local/share/dblock`) or from a `store =` line already in `dblock.toml` is not checked: it
 was chosen by whoever set up the machine or project, not by the agent.
+
+dock's environment folder (`home`, else `$DOCK_HOME`, else `$XDG_CACHE_HOME/dock`, else
+`~/.cache/dock`) is the same kind of exception: `dock_env` builds a virtualenv and puts the Vina
+binary there, outside the root. Its results, which are what a paper would cite, go to `out` inside
+the root like any other output.
 
 Existing outputs are only replaced when the call says so:
 
@@ -278,6 +288,32 @@ output). Parameters: `table`, `output` (edge list TSV), `summary` (JSON; default
 `min_prevalence`, `fdr`, `min_stat`, `positive_only`, `seed` (default 1, so a replay matches),
 `overwrite`. The
 result includes the summary, with the CPR–non-CPR pairs that pass.
+
+### `dock_env`, `dock_validate` and `dock_run`
+
+Run [`dock`](dock.md). `dock_env` builds its Python environment and fetches the Vina binary
+(`check: true` only reports what is installed); `home` sets where, else `$DOCK_HOME`, else the cache
+location — whichever it resolves to is recorded and exported by `replay.sh`.
+
+`dock_validate` is the one to run first: `structure` (a PDB entry with the ligand still bound),
+`ligand_code`, `smiles`, optional `chain`, and `out`. The result carries `redock_rmsd`,
+`redock_passed` (at or under 2 A) and an `interpretation` the agent is meant to quote. `dock_run`
+then docks a compound: `receptor`, `smiles` or `ligand_file` (plus `template_smiles` for a `.pdb`
+ligand, which carries no bond orders), the box as `center` with `size` or as `reference` with
+`padding`, and `out`. Both take `exhaustiveness`, `num_modes`, `seed`, `cpus`, `receptor_ph`,
+`home` and `overwrite`, and both return `results.json` (every pose, the contacts, the RMSDs) with
+the paths of `report.html`, `docked.pdbqt` and `manifest.json`. `manifest.json` carries the times,
+so `replay.sh` doesn't compare it.
+
+The seed and the thread count are written into every command even when they are the defaults:
+Vina splits its seeded RNG across threads, so a record that leaves the thread count implicit does
+not reproduce its own run. An environment that hasn't been built yet is refused before the call
+starts, naming `dock_env`, rather than after the receptor has been prepared.
+
+What the tools tell the agent to do with a result is part of their description: a Vina affinity is
+a score in kcal/mol and not a binding free energy, every pose is reported rather than only the
+best, and a score without a passing redock on the same target is not evidence. `dock_run` adds
+`pose_spread` when poses sit more than 5 A apart.
 
 ### `gtdbprep_place`
 
@@ -1843,6 +1879,9 @@ run but does not carry the data.
 
 - `dblock_fetch` has not been run through the server against the real servers (dblock's own tests
   cover fetching).
+- The `dock_*` tools are tested as far as their checks go (registration, refusals, the arguments
+  they build); a docking run through the server needs the Python environment and the Vina binary,
+  which no test builds. `dock` itself is validated on 4ASD ([dock](dock.md#validation)).
 - An unknown parameter is refused by the MCP SDK before the server sees the call, so that refusal
   isn't in the run record (refusals of known parameters are).
 - Inputs are hashed in full before each call, so a call on large FASTQ folders reads them twice.

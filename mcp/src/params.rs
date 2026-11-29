@@ -1092,6 +1092,358 @@ pub struct DescribeRunParams {
 #[serde(deny_unknown_fields)]
 pub struct ListRunsParams {}
 
+// ---------- dock ----------
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DockEnvParams {
+    /// Report what is installed without building or downloading anything. Default false.
+    #[serde(default)]
+    pub check: bool,
+    /// Where dock keeps its Python environment and the Vina binary. Default: `$DOCK_HOME`, else
+    /// `$XDG_CACHE_HOME/dock`, else `~/.cache/dock`. Need not exist yet.
+    #[serde(default)]
+    pub home: Option<String>,
+}
+
+/// Search settings shared by `dock run` and `dock validate`. Both tools carry these fields
+/// themselves — `serde(flatten)` and `deny_unknown_fields` cannot be used together, and a
+/// misspelled parameter must be refused rather than silently ignored.
+#[derive(Debug, Clone)]
+pub struct DockOpts<'a> {
+    pub exhaustiveness: Option<u32>,
+    pub num_modes: Option<u32>,
+    pub seed: Option<i64>,
+    pub cpus: Option<u32>,
+    pub receptor_ph: Option<f64>,
+    pub overwrite: bool,
+    pub home: &'a Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DockRunParams {
+    /// Receptor structure, PDB or mmCIF. Waters, metal ions, cofactors and other ligands are
+    /// removed, and only one chain is kept.
+    pub receptor: String,
+    /// Ligand as SMILES; 3D coordinates are generated. Give this or `ligand_file`.
+    #[serde(default)]
+    pub smiles: Option<String>,
+    /// Ligand from a file that already has 3D coordinates (.sdf, .mol2, .pdb).
+    #[serde(default)]
+    pub ligand_file: Option<String>,
+    /// SMILES for `ligand_file`, to restore bond orders. Required for a .pdb ligand.
+    #[serde(default)]
+    pub template_smiles: Option<String>,
+    /// Name for the ligand in the report. Defaults to the file stem or "ligand".
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Box centre as [x, y, z] in angstroms. Give this or `reference`.
+    #[serde(default)]
+    pub center: Option<Vec<f64>>,
+    /// Box size as [x, y, z] in angstroms. Default [24, 24, 24]. Over 27,000 A^3 Vina's search
+    /// gets thin and the top score drifts between runs.
+    #[serde(default)]
+    pub size: Option<Vec<f64>>,
+    /// Put the box around this bound ligand instead (a PDB file of the ligand alone).
+    #[serde(default)]
+    pub reference: Option<String>,
+    /// Padding around `reference`, in angstroms. Default 5.
+    #[serde(default)]
+    pub padding: Option<f64>,
+    /// Folder to write results to, inside the root: report.html, results.json, manifest.json and
+    /// the pose files.
+    pub out: String,
+    /// How hard Vina searches. Higher is slower and more reproducible. Default 16.
+    #[serde(default)]
+    pub exhaustiveness: Option<u32>,
+    /// How many poses to keep. Default 9. Report all of them, not only the best.
+    #[serde(default)]
+    pub num_modes: Option<u32>,
+    /// Random seed. Default 42.
+    #[serde(default)]
+    pub seed: Option<i64>,
+    /// CPU threads. Default: every core. Vina splits the seeded RNG across threads, so the thread
+    /// count is part of what reproduces a run; the server always records the number it used.
+    #[serde(default)]
+    pub cpus: Option<u32>,
+    /// pH the *receptor* is protonated at. Default 7.4. It does not touch the ligand, which is
+    /// docked in exactly the protonation state its SMILES describes.
+    #[serde(default)]
+    pub receptor_ph: Option<f64>,
+    /// Replace an existing output folder. Default false. `dock` refuses to delete a folder it did
+    /// not write itself.
+    #[serde(default)]
+    pub overwrite: bool,
+    /// dock's environment folder (see dock_env). Default: `$DOCK_HOME`, else the cache location.
+    #[serde(default)]
+    pub home: Option<String>,
+}
+
+impl DockRunParams {
+    fn opts(&self) -> DockOpts<'_> {
+        DockOpts {
+            exhaustiveness: self.exhaustiveness,
+            num_modes: self.num_modes,
+            seed: self.seed,
+            cpus: self.cpus,
+            receptor_ph: self.receptor_ph,
+            overwrite: self.overwrite,
+            home: &self.home,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DockValidateParams {
+    /// A structure with the ligand still bound, PDB or mmCIF (e.g. a downloaded PDB entry).
+    pub structure: String,
+    /// Three-letter code of the bound ligand in that structure, e.g. BAX.
+    pub ligand_code: String,
+    /// SMILES for that ligand, used to restore the bond orders a PDB does not carry.
+    pub smiles: String,
+    /// Which chain to keep. Defaults to the one holding the ligand.
+    #[serde(default)]
+    pub chain: Option<String>,
+    /// Folder to write results to, inside the root.
+    pub out: String,
+    /// How hard Vina searches. Higher is slower and more reproducible. Default 16.
+    #[serde(default)]
+    pub exhaustiveness: Option<u32>,
+    /// How many poses to keep. Default 9.
+    #[serde(default)]
+    pub num_modes: Option<u32>,
+    /// Random seed. Default 42.
+    #[serde(default)]
+    pub seed: Option<i64>,
+    /// CPU threads. Default: every core. Vina splits the seeded RNG across threads, so the thread
+    /// count is part of what reproduces a run; the server always records the number it used.
+    #[serde(default)]
+    pub cpus: Option<u32>,
+    /// pH the *receptor* is protonated at. Default 7.4. The ligand is rebuilt from `smiles` and
+    /// docked in the protonation state that SMILES describes.
+    #[serde(default)]
+    pub receptor_ph: Option<f64>,
+    /// Replace an existing output folder. Default false.
+    #[serde(default)]
+    pub overwrite: bool,
+    /// dock's environment folder (see dock_env). Default: `$DOCK_HOME`, else the cache location.
+    #[serde(default)]
+    pub home: Option<String>,
+}
+
+impl DockValidateParams {
+    fn opts(&self) -> DockOpts<'_> {
+        DockOpts {
+            exhaustiveness: self.exhaustiveness,
+            num_modes: self.num_modes,
+            seed: self.seed,
+            cpus: self.cpus,
+            receptor_ph: self.receptor_ph,
+            overwrite: self.overwrite,
+            home: &self.home,
+        }
+    }
+}
+
+/// Where dock will keep its environment, resolved as dock itself resolves it, so the record says
+/// which environment a run used and replay.sh points at the same one.
+fn dock_home(ctx: &Ctx, inv: &mut Invocation, home: &Option<String>) -> Check<PathBuf> {
+    if let Some(h) = home {
+        v::text("home", h)?;
+        inv.opt("home", h);
+        return Ok(v::resolve(&ctx.cwd.join(h)));
+    }
+    let root = if let Some(h) = ctx.var("DOCK_HOME").filter(|x| !x.is_empty()) {
+        PathBuf::from(h)
+    } else if let Some(c) = ctx.var("XDG_CACHE_HOME").filter(|x| !x.is_empty()) {
+        PathBuf::from(c).join("dock")
+    } else if let Some(h) = ctx.var("HOME").filter(|x| !x.is_empty()) {
+        PathBuf::from(h).join(".cache/dock")
+    } else {
+        return v::invalid("home", "neither DOCK_HOME, XDG_CACHE_HOME nor HOME is set in the server's environment; give home");
+    };
+    let root = v::resolve(&root);
+    inv.env.insert("DOCK_HOME".into(), root.to_string_lossy().into_owned());
+    Ok(root)
+}
+
+/// `dock env`: build or check the Python environment and the Vina binary.
+pub fn dock_env(ctx: &Ctx, p: &DockEnvParams) -> Check<Invocation> {
+    let mut inv = Invocation::new("dock");
+    inv.args.push("env".into());
+    dock_home(ctx, &mut inv, &p.home)?;
+    inv.flag("check", p.check);
+    inv.stdout_is_output = true;
+    Ok(inv)
+}
+
+/// The settings both subcommands take. The seed and the thread count are always written out, even
+/// when they are the defaults: a record that leaves them implicit does not reproduce a run.
+fn dock_opts(ctx: &Ctx, inv: &mut Invocation, o: &DockOpts<'_>) -> Check<()> {
+    let home = dock_home(ctx, inv, o.home)?;
+    if !home.join("venv/bin/python").is_file() {
+        return v::invalid(
+            "home",
+            format!("no dock environment in {} (no venv/bin/python); run dock_env first", home.display()),
+        );
+    }
+    if let Some(e) = o.exhaustiveness {
+        v::range("exhaustiveness", e, 1, 1024)?;
+        inv.opt("exhaustiveness", e);
+    }
+    if let Some(n) = o.num_modes {
+        v::range("num_modes", n, 1, 64)?;
+        inv.opt("num-modes", n);
+    }
+    if let Some(ph) = o.receptor_ph {
+        if !ph.is_finite() || !(0.0..=14.0).contains(&ph) {
+            return v::invalid("receptor_ph", format!("{ph} is not a pH between 0 and 14"));
+        }
+        inv.opt("receptor-ph", ph);
+    }
+    inv.opt("seed", o.seed.unwrap_or(42));
+    let cpus = match o.cpus {
+        Some(c) => {
+            v::range("cpus", c, 1, 1024)?;
+            c
+        }
+        None => std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1),
+    };
+    inv.opt("cpus", cpus);
+    inv.flag("overwrite", o.overwrite);
+    Ok(())
+}
+
+/// The files dock writes into `out`, and the three it must have written to have done anything.
+fn dock_outputs(ctx: &Ctx, inv: &mut Invocation, out_field: &str, out: &str, overwrite: bool) -> Check<()> {
+    let dir = v::output_dir(ctx, out_field, out, Some(overwrite), true)?;
+    inv.outputs.push(dir.clone());
+    // The manifest carries the start and end times, so it differs between identical runs.
+    inv.volatile = &["manifest.json"];
+    inv.expect = vec![
+        vec![dir.join("report.html")],
+        vec![dir.join("results.json")],
+        vec![dir.join("manifest.json")],
+    ];
+    inv.opt("out", out);
+    Ok(())
+}
+
+fn three(field: &str, v: &[f64]) -> Check<String> {
+    if v.len() != 3 {
+        return v::invalid(field, format!("needs three numbers as [x, y, z]; got {}", v.len()));
+    }
+    if let Some(bad) = v.iter().find(|x| !x.is_finite()) {
+        return v::invalid(field, format!("{bad} is not a finite number"));
+    }
+    Ok(v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","))
+}
+
+/// `dock run`: dock a ligand into a receptor (dock/src/cli.rs).
+pub fn dock_run(ctx: &Ctx, p: &DockRunParams) -> Check<Invocation> {
+    let cwd = ctx.cwd.as_path();
+    let mut inv = Invocation::new("dock");
+    inv.args.push("run".into());
+    inv.inputs.push(v::existing_file(cwd, "receptor", &p.receptor)?);
+    inv.opt("receptor", &p.receptor);
+    match (&p.smiles, &p.ligand_file) {
+        (Some(_), Some(_)) => return v::invalid("smiles", "give the ligand as smiles or as ligand_file, not both"),
+        (None, None) => return v::invalid("smiles", "give the ligand with smiles or ligand_file"),
+        (Some(s), None) => {
+            v::text("smiles", s)?;
+            if s.trim().is_empty() {
+                return v::invalid("smiles", "must not be empty");
+            }
+            if p.template_smiles.is_some() {
+                return v::invalid("template_smiles", "only applies to ligand_file");
+            }
+            inv.opt("smiles", s);
+        }
+        (None, Some(f)) => {
+            let path = v::existing_file(cwd, "ligand_file", f)?;
+            let ext = path.extension().map(|e| e.to_ascii_lowercase());
+            let ext = ext.as_deref().and_then(|e| e.to_str()).unwrap_or("");
+            if !["sdf", "mol2", "pdb"].contains(&ext) {
+                return v::invalid("ligand_file", format!("{f} is not .sdf, .mol2 or .pdb"));
+            }
+            // A PDB ligand carries no bond orders, so nothing can rebuild the molecule from it.
+            if ext == "pdb" && p.template_smiles.is_none() {
+                return v::invalid("template_smiles", "required for a .pdb ligand: a PDB file carries no bond orders");
+            }
+            inv.inputs.push(path);
+            inv.opt("ligand-file", f);
+            if let Some(t) = &p.template_smiles {
+                v::text("template_smiles", t)?;
+                inv.opt("template-smiles", t);
+            }
+        }
+    }
+    if let Some(n) = &p.name {
+        v::text("name", n)?;
+        inv.opt("name", n);
+    }
+    match (&p.center, &p.reference) {
+        (Some(_), Some(_)) => return v::invalid("center", "give the box as center or as reference, not both"),
+        (None, None) => return v::invalid("center", "give the box with center [x, y, z] or reference (a bound ligand)"),
+        (Some(c), None) => {
+            inv.opt("center", three("center", c)?);
+            if let Some(s) = &p.size {
+                if s.iter().any(|x| *x <= 0.0) {
+                    return v::invalid("size", "must be positive in every dimension");
+                }
+                inv.opt("size", three("size", s)?);
+            }
+            if p.padding.is_some() {
+                return v::invalid("padding", "only applies to reference");
+            }
+        }
+        (None, Some(r)) => {
+            if p.size.is_some() {
+                return v::invalid("size", "not used with reference: the box is the ligand's extent plus padding");
+            }
+            inv.inputs.push(v::existing_file(cwd, "reference", r)?);
+            inv.opt("reference", r);
+            if let Some(pad) = p.padding {
+                if !pad.is_finite() || !(0.0..=50.0).contains(&pad) {
+                    return v::invalid("padding", format!("{pad} is not an angstrom padding between 0 and 50"));
+                }
+                inv.opt("padding", pad);
+            }
+        }
+    }
+    dock_opts(ctx, &mut inv, &p.opts())?;
+    dock_outputs(ctx, &mut inv, "out", &p.out, p.overwrite)?;
+    Ok(inv)
+}
+
+/// `dock validate`: redock a ligand whose crystal pose is known (dock/src/cli.rs).
+pub fn dock_validate(ctx: &Ctx, p: &DockValidateParams) -> Check<Invocation> {
+    let cwd = ctx.cwd.as_path();
+    let mut inv = Invocation::new("dock");
+    inv.args.push("validate".into());
+    inv.inputs.push(v::existing_file(cwd, "structure", &p.structure)?);
+    inv.opt("structure", &p.structure);
+    let code = p.ligand_code.trim();
+    if code.is_empty() || code.len() > 3 || !code.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return v::invalid("ligand_code", format!("{:?} is not a PDB chemical component id (up to three letters or digits, e.g. BAX)", p.ligand_code));
+    }
+    inv.opt("ligand-code", code);
+    v::text("smiles", &p.smiles)?;
+    if p.smiles.trim().is_empty() {
+        return v::invalid("smiles", "must not be empty: the crystal ligand's bond orders come from it");
+    }
+    inv.opt("smiles", &p.smiles);
+    if let Some(c) = &p.chain {
+        v::text("chain", c)?;
+        inv.opt("chain", c);
+    }
+    dock_opts(ctx, &mut inv, &p.opts())?;
+    dock_outputs(ctx, &mut inv, "out", &p.out, p.overwrite)?;
+    Ok(inv)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1368,6 +1720,93 @@ mod tests {
         assert_eq!(sheetgen(&cx, &p).unwrap_err().field, "link_into");
         let p: LeanqcParams = parse(json!({"files": ["r.fq"], "outdir": "irit-runs/old", "overwrite": true}));
         assert_eq!(leanqc(&cx, &p).unwrap_err().field, "outdir");
+    }
+
+    /// The dock environment every run needs, as `dock_opts` looks for it.
+    fn dock_env_at(dir: &Path) -> String {
+        std::fs::create_dir_all(dir.join("venv/bin")).unwrap();
+        std::fs::write(dir.join("venv/bin/python"), b"#!/bin/sh\n").unwrap();
+        dir.file_name().unwrap().to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn dock_args_and_rejections() {
+        let d = tempfile::tempdir().unwrap();
+        let cx = ctx(d.path());
+        let home = dock_env_at(&cx.cwd.join("dockhome"));
+        std::fs::write(cx.cwd.join("4asd.pdb"), b"ATOM\n").unwrap();
+        std::fs::write(cx.cwd.join("lig.sdf"), b"x\n").unwrap();
+        std::fs::write(cx.cwd.join("lig.pdb"), b"HETATM\n").unwrap();
+
+        let v = dock_validate(
+            &cx,
+            &parse(json!({"structure": "4asd.pdb", "ligand_code": "BAX", "smiles": "CCO", "out": "redock", "cpus": 6, "home": home})),
+        )
+        .unwrap();
+        assert_eq!(
+            v.args,
+            [
+                "validate",
+                "--structure=4asd.pdb",
+                "--ligand-code=BAX",
+                "--smiles=CCO",
+                "--home=dockhome",
+                "--seed=42",
+                "--cpus=6",
+                "--out=redock"
+            ]
+        );
+        // The seed and the thread count are in every command, so the record reproduces the run.
+        let implied = dock_validate(&cx, &parse(json!({"structure": "4asd.pdb", "ligand_code": "BAX", "smiles": "CCO", "out": "r2", "home": home}))).unwrap();
+        assert!(implied.args.iter().any(|a| a.starts_with("--cpus=")), "{:?}", implied.args);
+
+        let bad = |p: serde_json::Value| dock_validate(&cx, &parse(p)).unwrap_err().field;
+        assert_eq!(bad(json!({"structure": "4asd.pdb", "ligand_code": "sorafenib", "smiles": "CCO", "out": "o", "home": home})), "ligand_code");
+        assert_eq!(bad(json!({"structure": "4asd.pdb", "ligand_code": "BAX", "smiles": "  ", "out": "o", "home": home})), "smiles");
+        assert_eq!(bad(json!({"structure": "nope.pdb", "ligand_code": "BAX", "smiles": "CCO", "out": "o", "home": home})), "structure");
+        // An environment that has not been built yet is refused here, not after the run starts.
+        std::fs::create_dir_all(cx.cwd.join("empty")).unwrap();
+        assert_eq!(bad(json!({"structure": "4asd.pdb", "ligand_code": "BAX", "smiles": "CCO", "out": "o", "home": "empty"})), "home");
+
+        let r = dock_run(
+            &cx,
+            &parse(json!({"receptor": "4asd.pdb", "smiles": "CCO", "center": [1.0, 2.5, -3.0], "out": "dock1", "cpus": 2, "home": home})),
+        )
+        .unwrap();
+        assert_eq!(
+            r.args,
+            ["run", "--receptor=4asd.pdb", "--smiles=CCO", "--center=1,2.5,-3", "--home=dockhome", "--seed=42", "--cpus=2", "--out=dock1"]
+        );
+
+        let bad = |p: serde_json::Value| dock_run(&cx, &parse(p)).unwrap_err().field;
+        assert_eq!(bad(json!({"receptor": "4asd.pdb", "out": "o", "center": [1, 2, 3], "home": home})), "smiles");
+        assert_eq!(
+            bad(json!({"receptor": "4asd.pdb", "smiles": "CCO", "ligand_file": "lig.sdf", "center": [1, 2, 3], "out": "o", "home": home})),
+            "smiles"
+        );
+        assert_eq!(bad(json!({"receptor": "4asd.pdb", "smiles": "CCO", "out": "o", "home": home})), "center");
+        assert_eq!(bad(json!({"receptor": "4asd.pdb", "smiles": "CCO", "center": [1, 2], "out": "o", "home": home})), "center");
+        // A PDB ligand carries no bond orders: without a template the molecule cannot be rebuilt.
+        assert_eq!(bad(json!({"receptor": "4asd.pdb", "ligand_file": "lig.pdb", "center": [1, 2, 3], "out": "o", "home": home})), "template_smiles");
+        assert_eq!(
+            bad(json!({"receptor": "4asd.pdb", "smiles": "CCO", "reference": "lig.sdf", "size": [20, 20, 20], "out": "o", "home": home})),
+            "size"
+        );
+    }
+
+    #[test]
+    fn dock_home_is_resolved_and_recorded() {
+        let d = tempfile::tempdir().unwrap();
+        let mut cx = ctx(d.path());
+        cx.vars.insert("HOME".into(), "/home/u".into());
+        let p: DockEnvParams = parse(json!({"check": true}));
+        let inv = dock_env(&cx, &p).unwrap();
+        assert_eq!(inv.args, ["env", "--check"]);
+        assert_eq!(inv.env["DOCK_HOME"], "/home/u/.cache/dock");
+        cx.vars.insert("XDG_CACHE_HOME".into(), "/cache".into());
+        assert_eq!(dock_env(&cx, &p).unwrap().env["DOCK_HOME"], "/cache/dock");
+        cx.vars.insert("DOCK_HOME".into(), "/opt/dock".into());
+        assert_eq!(dock_env(&cx, &p).unwrap().env["DOCK_HOME"], "/opt/dock");
     }
 
     #[test]

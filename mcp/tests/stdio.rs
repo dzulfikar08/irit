@@ -303,3 +303,50 @@ fn reads_verify_and_cooccur_over_stdio() {
     assert!(out.status.success(), "replay failed: {}\n{}", String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout));
 }
 
+
+/// The dock tools are registered and their checks run before anything is started: docking itself
+/// needs the Python environment and the Vina binary, which no test builds, so what is proved here
+/// is that a call with a known-bad setup is refused rather than attempted.
+#[test]
+fn dock_tools_are_registered_and_checked_before_running() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = std::fs::canonicalize(tmp.path()).unwrap();
+    // No irit binary is needed: every call here is refused before one would be resolved.
+    let bin = work.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let mut c = Client::start(&work, &bin);
+
+    let tools = c.request("tools/list", json!({}));
+    let names: Vec<&str> =
+        tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    for t in ["dock_env", "dock_run", "dock_validate"] {
+        assert!(names.contains(&t), "{t} is not in the tool list: {names:?}");
+    }
+
+    // No environment built, so a run is refused up front rather than after a receptor is prepared.
+    std::fs::create_dir(work.join("home")).unwrap();
+    let r = c.call(
+        "dock_validate",
+        json!({"structure": "4asd.pdb", "ligand_code": "BAX", "smiles": "CCO", "out": "redock", "home": "home"}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    // The structure is checked before the environment: the message names the parameter at fault.
+    let text = r.to_string();
+    assert!(text.contains("structure"), "{r}");
+
+    std::fs::write(work.join("4asd.pdb"), b"ATOM\n").unwrap();
+    let r = c.call(
+        "dock_validate",
+        json!({"structure": "4asd.pdb", "ligand_code": "BAX", "smiles": "CCO", "out": "redock", "home": "home"}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(r.to_string().contains("dock_env"), "the refusal should say how to build the environment: {r}");
+
+    // An unknown parameter is refused rather than quietly dropped.
+    let r = c.call(
+        "dock_run",
+        json!({"receptor": "4asd.pdb", "smiles": "CCO", "center": [1, 2, 3], "out": "d", "exhaustivness": 8}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    c.close();
+}

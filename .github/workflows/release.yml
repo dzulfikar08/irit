@@ -11,8 +11,8 @@
 #   msascope-universal-macos.tar.gz                        the same msascope.app (for install.sh)
 #   msascope-x86_64-linux.tar.gz, msascope-aarch64-linux.tar.gz   glibc 2.39+ (Ubuntu 24.04 builds)
 #   SHA256SUMS                                            every archive above
-# The command-line archives hold sheetgen, leanqc, isotable, dblock, seqplan, cooccur, irit-mcp, gtdbprep and
-# irit-gtdb-prep (Windows: the first six; irit-mcp and gtdbprep are Unix-only).
+# The command-line archives hold sheetgen, leanqc, isotable, dblock, seqplan, cooccur, irit-mcp, gtdbprep,
+# irit-gtdb-prep and dock (Windows: the first six; irit-mcp and gtdbprep are Unix-only, dock needs a Unix venv).
 # The unversioned names are what https://github.com/dzulfikar08/irit/releases/latest/download/<name>
 # and scripts/install.sh use, so they must not change.
 #

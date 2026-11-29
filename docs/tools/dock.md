@@ -210,3 +210,14 @@ crystal ligand itself, so the search is told where to look; that is standard pra
 redocking control but it is not a blind test. And `dock validate` splits the structure with
 gemmi before protonating, which `dock run` does not do, so the two paths do not prepare the
 receptor identically.
+
+## From an AI agent
+
+irit-mcp exposes dock as three tools — `dock_env`, `dock_validate` and `dock_run` — checked before
+anything starts and recorded in a run record whose `replay.sh` repeats the commands without the AI
+([irit-mcp](mcp.md#dock_env-dock_validate-and-dock_run)). The seed and the thread count go into
+every recorded command even when they are the defaults, since Vina splits its seeded RNG across
+threads. `dock_validate` returns the redock RMSD with a pass or fail against 2 Å, and the rules a
+result has to be reported under — a Vina score is not a binding free energy, every pose is
+reported, and a score without a passing redock on that target is not evidence — are part of the
+tool descriptions the agent reads, not something it has to be told each time.

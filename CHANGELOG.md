@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 (2026-11-29)
+
+One new tool, `dock`, and the same three capabilities in irit-mcp: an agent has to reproduce a
+pose the method can be checked against before it scores anything new.
 
 ### dock
 New tool: molecular docking with AutoDock Vina, with a validation step the usual workflow leaves out.
@@ -42,6 +45,22 @@ New tool: molecular docking with AutoDock Vina, with a validation step the usual
   invisible -- the most common salt bridge in natural product work. Keyed off pdb2pqr's own residue
   naming, not a guess. Carboxylate groups the fingerprint can see go from 0 to 84 on VEGFR-2; the
   sorafenib control is unchanged at 0.78 A and the same 23 contacts.
+
+### irit-mcp
+- **`dock_env`, `dock_validate` and `dock_run`**: docking for agents, with the control first. Every
+  parameter is checked before anything starts -- an environment that has not been built yet is
+  refused naming `dock_env`, rather than after the receptor has been prepared -- and each call is
+  recorded with its input and output hashes and a `replay.sh` that repeats it without the AI.
+- The seed and the thread count are written into every recorded command even when they are the
+  defaults. Vina splits its seeded RNG across threads, so a record that leaves the thread count
+  implicit does not reproduce its own run.
+- `dock_validate` returns the redock RMSD with a pass or fail against 2 A and an interpretation to
+  quote; `dock_run` flags poses that sit more than 5 A apart. How a result must be reported -- a
+  Vina score is not a binding free energy, every pose is reported, a score without a passing redock
+  on that target is not evidence -- is part of the tool descriptions, so an agent reads it before
+  it calls rather than after.
+- `DOCK_HOME` joins the environment the server resolves up front and records, beside
+  `GTDBTK_DATA_PATH` and `DBLOCK_STORE`.
 
 
 ## 0.7.0 (2026-11-21)

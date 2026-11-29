@@ -10,7 +10,7 @@ It downloads the latest release from GitHub, checks each download against the re
 `SHA256SUMS`, and installs without sudo:
 
 - the command-line tools (`sheetgen`, `leanqc`, `isotable`, `dblock`, `seqplan`, `cooccur`,
-  `irit-mcp`, `gtdbprep`, `irit-gtdb-prep`) into `~/.local/bin`;
+  `irit-mcp`, `gtdbprep`, `irit-gtdb-prep`, `dock`) into `~/.local/bin`;
 - msascope: on macOS `~/Applications/msascope.app` plus an `msascope` command in `~/.local/bin`; on
   Linux `~/.local/bin/msascope`.
 
@@ -54,11 +54,12 @@ viewer's files are named `msaview` instead of `msascope`):
 | `irit-x86_64-windows.zip` | `sheetgen`, `leanqc`, `isotable`, `dblock`, `seqplan`, `cooccur` for Windows | **no**: SmartScreen may warn the first time |
 | `SHA256SUMS` | SHA-256 of every file above | |
 
-`irit-mcp` and `gtdbprep` use Unix-only APIs, so the Windows archive doesn't have them. Or
+`irit-mcp` and `gtdbprep` use Unix-only APIs, and `dock` looks for a Unix virtualenv layout
+(`venv/bin/python`) and an AutoDock Vina build for it, so the Windows archive doesn't have them. Or
 build from source with Rust:
 
 ```sh
-cargo install --git https://github.com/dzulfikar08/irit sheetgen leanqc isotable dblock seqplan cooccur irit-mcp gtdbprep
+cargo install --git https://github.com/dzulfikar08/irit sheetgen leanqc isotable dblock seqplan cooccur irit-mcp gtdbprep dock
 ```
 
 ## Verifying a download

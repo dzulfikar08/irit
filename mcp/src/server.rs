@@ -27,6 +27,9 @@ coverm_abundance (each genome's abundance in each sample) and cooccur (genomes t
 or against the MAGs to estimate how much of each sample they account for. Check downloaded reads first with reads_verify. Those need the program installed (Bioconda) and, for bakta, \
 checkm2, gtdbtk_classify_wf and amrfinder, a database (dblock_env shows dblock-managed paths); they can run for \
 hours. Their results list `warnings` when the installed version isn't the one irit-mcp was checked against, and for warnings the tool printed that matter (read them). \
+Separately, dock_* does molecular docking with AutoDock Vina (dock_env builds its tools once): \
+dock_validate redocks a ligand whose crystal pose is known and reports the RMSD, and only once that passes does a dock_run score on \
+that target mean anything. A Vina score is not a binding free energy; report every pose, not just the best. \
 Parameters are checked before anything runs; unknown parameters are refused, so read each tool's schema \
 instead of guessing flags. A tool that exits non-zero returns isError with its stderr: report it, \
 don't carry on as if it worked. Every call is recorded with input/output SHA-256s in a run folder whose \
@@ -144,6 +147,20 @@ fn make_link(link: &Path, target: &Path) -> Result<(), String> {
     return std::os::unix::fs::symlink(target, link).map_err(err);
     #[cfg(not(unix))]
     return Err(format!("could not link {}: symlinks need a Unix system", link.display()));
+}
+
+/// What a `dock` call wrote: the poses, contacts and RMSDs from `results.json`, and the paths of
+/// the report and the manifest. The report is a file to open, so it is given as a path, never
+/// inlined. A run that exited 0 without a readable `results.json` is said so rather than summarized.
+fn dock_results(out: &Path, v: &mut Value) {
+    let results = out.join("results.json");
+    match std::fs::read_to_string(&results).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+        Some(r) => v["results"] = r,
+        None => v["results_unreadable"] = json!(results),
+    }
+    v["report_html"] = json!(out.join("report.html"));
+    v["manifest"] = json!(out.join("manifest.json"));
+    v["poses_file"] = json!(out.join("docked.pdbqt"));
 }
 
 fn find_on_path(name: &str) -> Option<PathBuf> {
@@ -1426,6 +1443,66 @@ Minutes per genome. Returns place.tsv's rows (genome, classification, method).")
                     .collect();
                 v["genomes"] = json!(rows);
                 v["full_tables"] = json!({"genomes": table});
+            }
+        })
+    }
+
+    #[tool(description = "dock env (irit): build the tools dock needs — a uv virtualenv with pinned versions (RDKit, Meeko, pdb2pqr, \
+ProLIF, MDAnalysis) and the AutoDock Vina binary, checked against a recorded SHA-256. Downloads about 1 GB the first time and takes \
+minutes; afterwards it is a no-op. No conda. Pass check: true to report what is installed without downloading anything. Run this \
+once before dock_run or dock_validate.")]
+    async fn dock_env(&self, Parameters(params): Parameters<p::DockEnvParams>) -> Result<CallToolResult, ErrorData> {
+        let d = self.execute("dock_env", &params, p::dock_env(&self.cfg.ctx, &params)).await;
+        self.reply(d, |d, v| v["environment"] = json!(d.stdout_text()))
+    }
+
+    #[tool(description = "dock validate (irit): the control for a docking method. Redocks a ligand whose crystal pose is already \
+solved (give the PDB entry, the ligand's three-letter code and its SMILES) and reports the symmetry-corrected RMSD between the \
+top-ranked pose and the crystal pose. At or under 2 A the method reproduced a pose it can be checked against; over 2 A the setup is \
+wrong (box, protonation, a missing cofactor) and its scores on novel compounds mean nothing. Run this on the target before \
+dock_run, and report the RMSD alongside any docking result. Minutes. Needs dock_env.")]
+    async fn dock_validate(&self, Parameters(params): Parameters<p::DockValidateParams>) -> Result<CallToolResult, ErrorData> {
+        let d = self.execute("dock_validate", &params, p::dock_validate(&self.cfg.ctx, &params)).await;
+        let out = self.cfg.ctx.cwd.join(&params.out);
+        self.reply(d, |_, v| {
+            dock_results(&out, v);
+            let rmsd = v["results"]["rmsd_to_reference"].as_array().and_then(|a| a.first()).and_then(|x| x.as_f64());
+            if let Some(r) = rmsd {
+                v["redock_rmsd"] = json!(r);
+                v["redock_passed"] = json!(r <= 2.0);
+                v["interpretation"] = json!(if r <= 2.0 {
+                    format!("the top-ranked pose is {r:.2} A from the crystal pose: the method reproduced a known answer on this target")
+                } else {
+                    format!("the top-ranked pose is {r:.2} A from the crystal pose, over the 2 A a redock is normally expected to reach. \
+Do not dock novel compounds against this setup until it reproduces the known pose: check the box, the protonation and whether the \
+pocket needs a cofactor or metal that dock removed.")
+                });
+            }
+        })
+    }
+
+    #[tool(description = "dock run (irit): dock a ligand (SMILES, or a file with 3D coordinates) into a receptor with AutoDock Vina. \
+The box comes from center [x,y,z] (with size, default 24 A cubed) or from reference, a bound ligand the box is drawn around. Waters, \
+metals, cofactors and other ligands are removed and one chain is kept. Writes report.html (self-contained, no network), results.json \
+and manifest.json (tool versions, every command, box, seed, thread count, output hashes). Minutes. Needs dock_env, and dock_validate \
+on the same target first. Reporting rules: the affinity is a Vina score in kcal/mol, NOT a binding free energy and not a Kd — never \
+convert it to one; report every pose returned, not only the best, since poses within ~1 kcal/mol that sit over 5 A apart mean the \
+search did not settle on one binding mode; and a score without a passing redock RMSD for the target is not evidence.")]
+    async fn dock_run(&self, Parameters(params): Parameters<p::DockRunParams>) -> Result<CallToolResult, ErrorData> {
+        let d = self.execute("dock_run", &params, p::dock_run(&self.cfg.ctx, &params)).await;
+        let out = self.cfg.ctx.cwd.join(&params.out);
+        self.reply(d, |_, v| {
+            dock_results(&out, v);
+            v["affinity_note"] = json!("Vina score in kcal/mol, not a binding free energy and not a Kd.");
+            if let Some(poses) = v["results"]["poses"].as_array() {
+                let spread = poses.iter().filter(|p| p["rmsd_ub"].as_f64().is_some_and(|x| x > 5.0)).count();
+                if spread > 0 {
+                    v["pose_spread"] = json!(format!(
+                        "{spread} of {} poses sit more than 5 A from the top one — a different part of the pocket, or the molecule \
+flipped end to end, not variations on one binding mode. Say so when reporting the top score.",
+                        poses.len()
+                    ));
+                }
             }
         })
     }

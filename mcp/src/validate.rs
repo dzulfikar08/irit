@@ -23,8 +23,9 @@ pub struct Ctx {
 
 /// `BAKTA_DB` to `MLST_DBDIR` are the database locations Bakta, CheckM2, GTDB-Tk, AMRFinderPlus and mlst
 /// read when no path is given; `XDG_CACHE_HOME` and `GTDBPREP_ENV` are where `gtdbprep ani` keeps
-/// sketches and finds GTDB-Tk. The server resolves them up front and records the value it used.
-pub const RESOLUTION_VARS: [&str; 11] = [
+/// sketches and finds GTDB-Tk, and `DOCK_HOME` where `dock` keeps its Python environment and the
+/// Vina binary. The server resolves them up front and records the value it used.
+pub const RESOLUTION_VARS: [&str; 12] = [
     "HOME",
     "NXF_HOME",
     "DBLOCK_STORE",
@@ -36,6 +37,7 @@ pub const RESOLUTION_VARS: [&str; 11] = [
     "MLST_DBDIR",
     "XDG_CACHE_HOME",
     "GTDBPREP_ENV",
+    "DOCK_HOME",
 ];
 
 impl Ctx {
