@@ -1802,11 +1802,14 @@ mod tests {
         let p: DockEnvParams = parse(json!({"check": true}));
         let inv = dock_env(&cx, &p).unwrap();
         assert_eq!(inv.args, ["env", "--check"]);
-        assert_eq!(inv.env["DOCK_HOME"], "/home/u/.cache/dock");
+        // The recorded path is resolved, and what that resolves to is the platform's business:
+        // on macOS `/home` is an autofs map, so comparing the literal string fails there.
+        let resolved = |p: &str| v::resolve(Path::new(p)).to_string_lossy().into_owned();
+        assert_eq!(inv.env["DOCK_HOME"], resolved("/home/u/.cache/dock"));
         cx.vars.insert("XDG_CACHE_HOME".into(), "/cache".into());
-        assert_eq!(dock_env(&cx, &p).unwrap().env["DOCK_HOME"], "/cache/dock");
+        assert_eq!(dock_env(&cx, &p).unwrap().env["DOCK_HOME"], resolved("/cache/dock"));
         cx.vars.insert("DOCK_HOME".into(), "/opt/dock".into());
-        assert_eq!(dock_env(&cx, &p).unwrap().env["DOCK_HOME"], "/opt/dock");
+        assert_eq!(dock_env(&cx, &p).unwrap().env["DOCK_HOME"], resolved("/opt/dock"));
     }
 
     #[test]
