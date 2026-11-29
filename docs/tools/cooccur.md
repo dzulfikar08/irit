@@ -239,7 +239,7 @@ Ryzen 5 PRO 4650U (6 cores, 12 threads), shared with other jobs:
 
 Spearman re-ranks both genomes for every permutation, hence the extra time. Memory grows with the
 number of pairs (roughly 100 bytes each while running) and the table, not with permutations. The release binary is
-1.1 MB (0.8.0).
+1.2 MB (0.8.0).
 
 ## Known gaps
 
