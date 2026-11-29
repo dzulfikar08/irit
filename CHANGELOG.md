@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+Four more redocking controls were run against `dock`, and three of the five targets could not be
+run at all: the failures were in the tool, not in the docking
+([the write-up](docs/research/dock-redock-panel.md)).
+
+### dock
+- **Residues with an incomplete backbone are dropped before protonation** instead of killing the
+  run. pdb2pqr refuses a whole structure over a single residue that has no N, CA or C, which is
+  ordinary at a chain end; such a residue contributes nothing to a rigid receptor. What was
+  dropped is printed and recorded in `results.json` under `receptor.repairs` -- a silently
+  repaired receptor is not a reproducible one.
+- **When pdb2pqr fails for any other reason, its reason is shown.** It re-raises its own
+  diagnosis as a bare `RuntimeError`, so the error used to be a Python traceback with nothing in
+  it; the CRITICAL lines from its log, and the path to the log, are reported instead.
+- **`--smiles` and `--template-smiles` accept the SMILES the PDB publishes.** Those carry an
+  explicit hydrogen where one pins an amidine or oxime geometry (benzamidine is
+  `[H]/N=C(\c1ccccc1)/N`), which made the template one atom larger than the hydrogen-stripped
+  structure and was refused as a mismatch. Both sides of the comparison are now stripped the
+  same way, including hydrogens RDKit keeps for defining double-bond stereochemistry.
+
 ## 0.8.0 (2026-11-29)
 
 One new tool, `dock`, and the same three capabilities in irit-mcp: an agent has to reproduce a

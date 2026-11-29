@@ -36,6 +36,9 @@ pub struct PreparedReceptor {
     pub protonated_pdb: PathBuf,
     pub residues: usize,
     pub ph: f64,
+    /// Repairs made to the structure before protonation, e.g. residues dropped for having an
+    /// incomplete backbone. Printed and recorded: a silently repaired receptor is not reproducible.
+    pub warnings: Vec<String>,
 }
 
 /// One docked pose.

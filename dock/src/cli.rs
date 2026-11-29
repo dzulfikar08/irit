@@ -305,6 +305,9 @@ fn run(root: PathBuf, vina: Option<PathBuf>, a: RunArgs) -> Result<()> {
 
     eprintln!("dock: preparing receptor (pH {})", a.opts.ph);
     let receptor = b.receptor.prepare(&a.receptor, a.opts.ph, &a.out)?;
+    for w in &receptor.warnings {
+        eprintln!("dock: warning: {w}");
+    }
 
     let label = a
         .name
@@ -427,6 +430,9 @@ fn validate(root: PathBuf, vina: Option<PathBuf>, a: ValidateArgs) -> Result<()>
 
     eprintln!("dock: preparing receptor (pH {})", a.opts.ph);
     let receptor = b.receptor.prepare(&rec_pdb, a.opts.ph, &a.out)?;
+    for w in &receptor.warnings {
+        eprintln!("dock: warning: {w}");
+    }
 
     eprintln!("dock: rebuilding the ligand from SMILES");
     let ligand = b.ligand.prepare_smiles(&a.smiles, &a.out.join("ligand.pdbqt"))?;
@@ -515,7 +521,11 @@ fn finish(
             "rotatable_bonds": ligand.rotatable_bonds,
             "source": ligand.source,
         },
-        "receptor": { "residues": receptor.residues, "ph": receptor.ph },
+        "receptor": {
+            "residues": receptor.residues,
+            "ph": receptor.ph,
+            "repairs": receptor.warnings,
+        },
     });
     std::fs::write(out.join("results.json"), serde_json::to_string_pretty(&results)?)?;
 

@@ -123,6 +123,12 @@ change when a dependency releases.
 | `--out <dir>` | Where to write results |
 | `--overwrite` | Replace an existing output directory |
 
+An amino-acid residue missing its N, CA or C is dropped before protonation, with a warning on
+stderr and a line in `results.json` under `receptor.repairs`. Deposited structures routinely
+end a chain with a residue that has only partial density, and pdb2pqr refuses the whole
+structure over one of them; such a residue contributes nothing to a rigid receptor. Anything
+else that pdb2pqr refuses is reported with its own reason and the path to its log.
+
 The box has to be chosen, not guessed. Pass `--reference` with a ligand that is already
 bound in the pocket you care about, or `--center` from a pocket detection tool. A box that
 covers the whole protein is a blind docking run, and its scores are not comparable to a
@@ -142,6 +148,10 @@ Takes the same docking options, plus:
 RMSD is computed with symmetry taken into account, which matters: a phenyl ring flipped by
 180° is the same structure, and comparing atoms by index would report a large error for an
 identical pose.
+
+`--smiles` can be the one the PDB publishes for the chemical component, explicit hydrogens and
+all: benzamidine's is `[H]/N=C(\c1ccccc1)/N`, and those hydrogens are stripped from both sides
+before the comparison rather than counted as a mismatch.
 
 ## Outputs
 
@@ -190,9 +200,18 @@ before the first stage moves.
 ## Validation
 
 The pipeline reproduces the crystallographic pose of sorafenib in VEGFR-2 (PDB 4ASD) at
-**0.78 Å** RMSD in about 30 seconds on six cores. The pose that matches is the top-ranked
+**0.78 Å** RMSD in about 30 seconds on six cores (0.68 Å on twelve threads of the same
+machine — Vina splits its seeded RNG across threads, so the thread count is part of the
+result and is recorded with it). The pose that matches is the top-ranked
 one, which is the honest benchmark — most sub-Ångström figures in the literature are
 best-of-N across the returned poses.
+
+Four more targets were run as a panel — trypsin/benzamidine, streptavidin/biotin, ERα/4-hydroxy­
+tamoxifen and thrombin/NAPAP — in
+[Five redocking controls, and the two that failed](../research/dock-redock-panel.md). Four of
+five pass; thrombin fails at 7.76 Å from the deposited neutral SMILES and lands at 1.68 Å when
+the benzamidine is written as the amidinium it is at pH 7.4, which is the clearest case of why
+the ligand's charge state is yours to get right.
 
 The contacts recovered are sorafenib's published binding mode: two hydrogen bonds to the
 Cys919 **backbone** at the hinge, the urea to Glu885, the urea carbonyl to the Asp1046

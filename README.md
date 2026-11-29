@@ -25,8 +25,9 @@ Binary sizes: the static Linux x86_64 (musl) builds of 0.8.0.
 [an AI agent redoing two published genome papers](docs/research/paper-redo-kpn.md) ([second](docs/research/paper-redo-bd.md)),
 [nanopore isolates in 8 GB](docs/research/nanopore-laptop.md),
 [metagenome to MAGs in 8 GB](docs/research/mag-laptop.md),
-[how much sequencing depth is enough](docs/research/coverage-depth.md) and
-[the GTDB species check on a laptop](docs/research/ani-laptop.md).
+[how much sequencing depth is enough](docs/research/coverage-depth.md),
+[the GTDB species check on a laptop](docs/research/ani-laptop.md) and
+[five redocking controls, two of which failed](docs/research/dock-redock-panel.md).
 
 Measured against FastQC 0.12.1 on a 1-million-read nf-core/bacass test file: **1.5 s and 13 MB of
 RAM** against 7.0 s and 483 MB. On the four bacass test files, leanqc gives FastQC's verdict for all

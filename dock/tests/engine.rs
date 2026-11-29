@@ -103,6 +103,7 @@ fn fixture(vina_body: &str) -> Fixture {
             protonated_pdb: PathBuf::new(),
             residues: 305,
             ph: 7.4,
+            warnings: Vec::new(),
         },
         ligand: PreparedLigand {
             pdbqt: lig,

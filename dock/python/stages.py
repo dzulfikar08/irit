@@ -149,7 +149,7 @@ def _read_3d(path, template_smiles=None):
         mol = Chem.MolFromPDBFile(path, removeHs=False)
         if mol is not None:
             try:
-                mol = AllChem.AssignBondOrdersFromTemplate(Chem.MolFromSmiles(template_smiles), mol)
+                mol = AllChem.AssignBondOrdersFromTemplate(_template(template_smiles), mol)
             except ValueError as e:
                 raise SystemExit(
                     f"--template-smiles does not match the atoms in {path} ({e}). The template "
@@ -165,10 +165,78 @@ def _read_3d(path, template_smiles=None):
     return mol
 
 
+def _template(smiles):
+    """A SMILES template for bond-order assignment, without explicit hydrogens.
+
+    The structures these templates are matched against have had their hydrogens stripped, and
+    AssignBondOrdersFromTemplate matches atom for atom. The SMILES the PDB publishes for a
+    chemical component often carries an explicit `[H]` to pin an amidine or an oxime geometry
+    (benzamidine is `[H]/N=C(\\c1ccccc1)/N`), so the obvious copy-paste would be refused for
+    having one atom too many. Plain RemoveHs keeps exactly those hydrogens, because dropping
+    them drops the double-bond stereochemistry they define; the template is only a source of
+    bond orders here, and the coordinates come from the structure, so that is a fair trade.
+    """
+    from rdkit import Chem
+
+    mol = Chem.MolFromSmiles(smiles)
+    if mol is None:
+        raise SystemExit(f"could not parse SMILES: {smiles}")
+    return _strip_hs(mol)
+
+
+def _strip_hs(mol):
+    """Heavy atoms only, including hydrogens RDKit keeps because they define a double bond."""
+    from rdkit import Chem
+
+    params = Chem.RemoveHsParameters()
+    params.removeDefiningBondStereo = True
+    return Chem.RemoveHs(mol, params)
+
+
+# A residue with no N, CA or C is a stub: pdb2pqr cannot rebuild or cap it and gives up on the
+# whole structure. They are common at chain ends and disordered loops, where only part of a
+# residue has density. Dropping one removes nothing a rigid receptor could contribute.
+_BACKBONE = ("N", "CA", "C")
+
+
+def _trim_broken_residues(path, out_dir):
+    """Drop amino-acid residues missing backbone atoms. Returns (path to use, warnings)."""
+    import os
+    import gemmi
+
+    st = gemmi.read_structure(path)
+    st.setup_entities()
+    dropped = []
+    kept = gemmi.Structure()
+    kept.cell, kept.spacegroup_hm = st.cell, st.spacegroup_hm
+    model = gemmi.Model("1")
+    for chain in st[0]:
+        ch = gemmi.Chain(chain.name)
+        for res in chain:
+            info = gemmi.find_tabulated_residue(res.name)
+            if info and info.is_amino_acid() \
+                    and any(not res.find_atom(n, "*") for n in _BACKBONE):
+                dropped.append(f"{chain.name}/{res.name}{res.seqid.num}")
+                continue
+            ch.add_residue(res)
+        model.add_chain(ch)
+    if not dropped:
+        return path, []
+    kept.add_model(model)
+    trimmed = os.path.join(out_dir, "receptor_trimmed.pdb")
+    kept.setup_entities()
+    kept.write_pdb(trimmed)
+    shown = ", ".join(dropped[:6]) + (f", and {len(dropped) - 6} more" if len(dropped) > 6 else "")
+    return trimmed, [
+        f"dropped {len(dropped)} residue(s) with incomplete backbone before protonation: {shown}"
+    ]
+
+
 def prep_receptor(a):
     """Protonate with pdb2pqr/PROPKA, then write PDBQT with Meeko."""
     import subprocess, os
 
+    source, warnings = _trim_broken_residues(a.input, a.out_dir)
     protonated = os.path.join(a.out_dir, "receptor_h.pdb")
     pqr = os.path.join(a.out_dir, "receptor.pqr")
     # `-m pdb2pqr`, not `pdb2pqr.main`: the latter has no __main__ guard, so it imports,
@@ -179,14 +247,24 @@ def prep_receptor(a):
         # pdb2pqr keeps waters unless told otherwise, and a docking receptor is rigid and
         # dry by construction; leaving them in puts HOH contacts in the interaction report.
         "--drop-water",
-        f"--pdb-output={protonated}", a.input, pqr,
+        f"--pdb-output={protonated}", source, pqr,
     ]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0 or not os.path.exists(protonated):
-        detail = (r.stderr or r.stdout or "").strip()[-1500:]
+        # pdb2pqr re-raises its own diagnosis as a bare `RuntimeError`, so stderr carries a
+        # traceback and nothing else; the reason is a CRITICAL line in the log beside the pqr.
+        log = os.path.splitext(pqr)[0] + ".log"
+        why = ""
+        if os.path.exists(log):
+            import re
+            crit = [re.sub(r"^.*?CRITICAL:[^:]*:\d+:[^:]*:", "", l).strip()
+                    for l in open(log) if "CRITICAL" in l]
+            why = "\n".join(crit[:4])
+        detail = why or (r.stderr or r.stdout or "").strip()[-1500:]
         raise SystemExit(
             f"pdb2pqr exited {r.returncode} without writing {protonated}.\n"
-            f"{detail or '(it produced no output at all)'}"
+            f"{detail or '(it produced no output at all)'}\n"
+            f"Full log: {log}"
         )
 
     base = os.path.join(a.out_dir, "receptor")
@@ -207,7 +285,8 @@ def prep_receptor(a):
         raise SystemExit(f"receptor PDBQT not written:\n{r2.stdout[-800:]}\n{r2.stderr[-800:]}")
 
     nres = len({l[17:27] for l in open(protonated) if l.startswith("ATOM")})
-    _out({"pdbqt": pdbqt, "protonated_pdb": protonated, "residues": nres, "ph": a.ph})
+    _out({"pdbqt": pdbqt, "protonated_pdb": protonated, "residues": nres, "ph": a.ph,
+          "warnings": warnings})
 
 
 def _protein(path):
@@ -308,13 +387,15 @@ def rmsd(a):
         raise SystemExit(f"could not read reference {a.reference}")
     if a.smiles:
         try:
-            ref = AllChem.AssignBondOrdersFromTemplate(Chem.MolFromSmiles(a.smiles), ref)
+            ref = AllChem.AssignBondOrdersFromTemplate(_template(a.smiles), ref)
         except ValueError as e:
             raise SystemExit(
                 f"--smiles does not match the deposited ligand atom for atom ({e}). Check for "
                 f"unresolved atoms in the structure, or a different protonation state."
             )
-    ref = Chem.RemoveHs(ref)
+    # Both sides go through the same stripping: a pose built from a SMILES with an explicit
+    # amidine hydrogen keeps that hydrogen too, and CalcRMS needs the two atom counts to agree.
+    ref = _strip_hs(ref)
 
     _, mol = _pose(a.docked, 0)
     vals = []
@@ -322,7 +403,7 @@ def rmsd(a):
         one = Chem.Mol(mol)
         one.RemoveAllConformers()
         one.AddConformer(mol.GetConformer(i), assignId=True)
-        vals.append(round(float(rdMolAlign.CalcRMS(Chem.RemoveHs(one), ref)), 3))
+        vals.append(round(float(rdMolAlign.CalcRMS(_strip_hs(one), ref)), 3))
     _out({"rmsd": vals})
 
 

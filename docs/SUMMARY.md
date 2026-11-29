@@ -41,6 +41,7 @@
 - [Metagenome to MAGs in 8 GB](research/mag-laptop.md)
 - [Problems reported upstream](research/upstream-reports.md)
 - [cooccur on real data: a known CPR–host pair](research/cooccur-real.md)
+- [Five redocking controls, and the two that failed](research/dock-redock-panel.md)
 
 # Plans
 

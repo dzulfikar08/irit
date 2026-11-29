@@ -74,6 +74,7 @@ impl ReceptorPrep for Py {
             protonated_pdb: PathBuf::from(s(&v, "protonated_pdb")?),
             residues: u(&v, "residues")?,
             ph,
+            warnings: warnings_of(&v),
         })
     }
 }
