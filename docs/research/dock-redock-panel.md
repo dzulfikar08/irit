@@ -5,7 +5,7 @@
 anecdote. This page runs five, on purpose including targets where redocking is known to be
 harder, and reports what broke.
 
-Run on 2026-11-29 with `dock` 0.8.0 plus the three fixes this page produced, on an AMD Ryzen 5
+Run on 2026-11-29 with `dock` 0.8.1 (the three fixes this page produced), on an AMD Ryzen 5
 PRO 4650U (6 cores, 12 threads, 30 GB). Vina 1.2.5, exhaustiveness 16, seed 42, 12 threads,
 9 poses, box from the crystal ligand with 5 Å padding — the `dock validate` defaults. Every
 number below is measured here unless a source is given.

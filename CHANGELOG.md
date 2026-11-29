@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.8.1 (2026-11-29)
 
 Four more redocking controls were run against `dock`, and three of the five targets could not be
 run at all: the failures were in the tool, not in the docking
-([the write-up](docs/research/dock-redock-panel.md)).
+([the write-up](docs/research/dock-redock-panel.md)). Nothing outside `dock` changed, so the
+binary sizes in the README are still the measured 0.8.0 ones.
 
 ### dock
 - **Residues with an incomplete backbone are dropped before protonation** instead of killing the
